@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "1666b603758873ae8e0dbc8f7108b816",
+    "content-hash": "5e0540da51955a91b5a77d1121f19c1f",
     "packages": [
         {
             "name": "ifsnop/mysqldump-php",

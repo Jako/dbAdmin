@@ -3,7 +3,7 @@
   "lowCaseName": "dbadmin",
   "description": "Database Tables Administration for MODX",
   "author": "Sergei Shlokov, Thomas Jakobi",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "package": {
     "menus": [
       {

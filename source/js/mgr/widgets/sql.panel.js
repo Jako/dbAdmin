@@ -8,6 +8,7 @@ dbAdmin.panel.Sql = function (config) {
         items: [{
             xtype: 'panel',
             id: 'dbadmin-sql-panel',
+            layout: 'form',
             items: [{
                 html: _('dbadmin.enter_sql_query'),
                 cls: 'panel-desc',
@@ -25,7 +26,7 @@ dbAdmin.panel.Sql = function (config) {
                 },
                 id: 'dbadmin-sql-query',
                 height: 180,
-                width: 'auto',
+                anchor: '100%',
                 minHeight: 100
             }, {
                 xtype: 'toolbar',
@@ -119,7 +120,7 @@ dbAdmin.panel.Sql = function (config) {
                 },
                 id: 'dbadmin-sql-query-result',
                 height: 360,
-                width: 'auto',
+                anchor: '100%',
                 minHeight: 200,
                 readOnly: true
             }]

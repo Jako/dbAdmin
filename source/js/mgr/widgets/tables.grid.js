@@ -33,26 +33,26 @@ dbAdmin.grid.Tables = function (config) {
             header: _('dbadmin.table_type'),
             dataIndex: 'type',
             renderer: dbAdmin.utils.renderText,
-            sortable: false,
+            sortable: true,
             fixed: true,
             width: 100
         }, {
             header: _('dbadmin.table_collation'),
             dataIndex: 'collation',
             renderer: dbAdmin.utils.renderText,
-            sortable: false,
+            sortable: true,
             width: 100
         }, {
             header: _('dbadmin.table_rows'),
             dataIndex: 'rows',
-            sortable: false,
+            sortable: true,
             menuDisabled: true,
             fixed: true,
             width: 70
         }, {
             header: _('dbadmin.table_size'),
             dataIndex: 'size',
-            sortable: false,
+            sortable: true,
             menuDisabled: true,
             fixed: true,
             width: 90
@@ -189,6 +189,9 @@ Ext.extend(dbAdmin.grid.Tables, MODx.grid.Grid, {
                                     column.fixed = true;
                                     column.editable = false;
                                     break;
+                            }
+                            if (fields[i]['readonly']) {
+                                column.editable = false;
                             }
                             if (fields[i]['name'] === 'id') {
                                 column.width = 50;

@@ -16,6 +16,7 @@ use PDO;
 use PDOException;
 use Sergant210\dbAdmin\dbAdmin;
 use SimpleXMLElement;
+use Throwable;
 use xPDO;
 use xPDOCacheManager;
 
@@ -194,7 +195,23 @@ class Database
         } elseif ($package !== 'modx') {
             $this->modx->addPackage($package, $this->modx->getOption('core_path') . 'model/');
         }
-        return $this->modx->loadClass($classKey) && $this->modx->getTableName($classKey);
+        // Some packages (i.e. Commerce) load their base classes in their own
+        // service class, so load a missing parent class from the added packages
+        $autoloader = function (string $class) {
+            if (strpos($class, '\\') === false) {
+                $this->modx->loadClass($class);
+            }
+        };
+        spl_autoload_register($autoloader);
+        try {
+            return $this->modx->loadClass($classKey) && $this->modx->getTableName($classKey);
+        } catch (Throwable $e) {
+            // A class with a missing dependency must not stop the request
+            $this->modx->log(modX::LOG_LEVEL_ERROR, $classKey . ': ' . $e->getMessage(), '', 'dbAdmin');
+            return false;
+        } finally {
+            spl_autoload_unregister($autoloader);
+        }
     }
 
     /**

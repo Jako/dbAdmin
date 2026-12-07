@@ -58,6 +58,42 @@ class dbAdminTableGetListProcessor extends ObjectGetListProcessor
     }
 
     /**
+     * {@inheritDoc}
+     * The table status columns are not stored in the dbAdmin table, so they
+     * can't be sorted by the database. Sort all tables before the paging.
+     * @return array
+     */
+    public function getData()
+    {
+        $sort = $this->getProperty('sort');
+        if (!in_array($sort, ['type', 'collation', 'rows', 'size'], true)) {
+            return parent::getData();
+        }
+
+        $c = $this->modx->newQuery($this->classKey);
+        $c = $this->prepareQueryBeforeCount($c);
+        $c = $this->prepareQueryAfterCount($c);
+        $results = $this->modx->getCollection($this->classKey, $c);
+
+        $direction = strtoupper((string)$this->getProperty('dir')) === 'DESC' ? -1 : 1;
+        $numeric = in_array($sort, ['rows', 'size'], true);
+        uasort($results, function (xPDOObject $a, xPDOObject $b) use ($sort, $direction, $numeric) {
+            // Views have no engine, collation and rows
+            $first = $this->tables[$a->get('name')][$sort] ?? null;
+            $second = $this->tables[$b->get('name')][$sort] ?? null;
+            $result = $numeric ? (float)$first <=> (float)$second : strnatcasecmp((string)$first, (string)$second);
+            // Equal values are always sorted by name
+            return $result ? $result * $direction : strnatcasecmp($a->get('name'), $b->get('name'));
+        });
+
+        $limit = (int)$this->getProperty('limit');
+        return [
+            'total' => count($results),
+            'results' => array_slice($results, (int)$this->getProperty('start'), $limit > 0 ? $limit : null, true),
+        ];
+    }
+
+    /**
      * @param xPDOObject $object
      *
      * @return array

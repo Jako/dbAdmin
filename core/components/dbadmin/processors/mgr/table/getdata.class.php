@@ -64,13 +64,17 @@ class dbAdminTableDataGetListProcessor extends ObjectGetListProcessor
         $canChange = $foundClass && $this->modx->hasPermission('table_save') && $this->dbadmin->database->canChangeClassTable($this->classKey);
         // The values are returned unescaped, the grid encodes them for the output
         foreach ($data['results'] as &$row) {
-            foreach ($row as &$value) {
+            $hex = [];
+            foreach ($row as $field => &$value) {
                 // Binary values can't be JSON encoded, show them as hex
                 if (is_string($value) && !mb_check_encoding($value, 'UTF-8')) {
                     $value = '0x' . bin2hex($value);
+                    $hex[] = $field;
                 }
             }
             unset($value);
+            // The hex values are read only in the grid
+            $row['dbadmin_hex'] = $hex;
             $row['actions'] = [];
             if ($canChange) {
                 // Remove row
@@ -99,17 +103,27 @@ class dbAdminTableDataGetListProcessor extends ObjectGetListProcessor
             'results' => []
         ];
         $c = $this->modx->newQuery($this->classKey);
-        $c->select($this->modx->getSelectColumns($this->classKey));
+        // All columns of the table, a column can be missing in the class
+        $c->select([$this->modx->escape($c->getAlias()) . '.*']);
         $c = $this->prepareQueryBeforeCount($c);
         $data['total'] = $this->modx->getCount($this->classKey, $c);
         $c = $this->prepareQueryAfterCount($c);
 
-        $sortKey = $this->getProperty('sort', '') == '' ? $this->modx->getPK($this->classKey) : $this->getProperty('sort');
-        if (!is_array($sortKey)) {
-            $sortKey = [$sortKey];
+        $sort = (string)$this->getProperty('sort', '');
+        if ($sort === '' || array_key_exists($sort, $this->modx->getFields($this->classKey))) {
+            $sortKey = $sort === '' ? $this->modx->getPK($this->classKey) : $sort;
+            if (!is_array($sortKey)) {
+                $sortKey = [$sortKey];
+            }
+            $sortKey = $this->modx->getSelectColumns($this->classKey, $this->getProperty('sortAlias'), '', $sortKey);
+            $c->sortby($sortKey, $this->getProperty('dir'));
+        } else {
+            // xPDO creates no sort clause for a column, that is missing in the class
+            $table = $this->dbadmin->database->quoteIdentifier((string)$this->getProperty('table', ''));
+            if (in_array($sort, $this->getTableColumns($table), true)) {
+                $c->sortby($this->dbadmin->database->quoteIdentifier($sort), $this->getSortDirection());
+            }
         }
-        $sortKey = $this->modx->getSelectColumns($this->classKey, $this->getProperty('sortAlias'), '', $sortKey);
-        $c->sortby($sortKey, $this->getProperty('dir'));
         if ($limit > 0) {
             $c->limit($limit, $start);
         }
@@ -171,17 +185,33 @@ class dbAdminTableDataGetListProcessor extends ObjectGetListProcessor
         if ($sort === '') {
             return '';
         }
+        if (!in_array($sort, $this->getTableColumns($table), true)) {
+            return '';
+        }
+        return ' ORDER BY ' . $this->dbadmin->database->quoteIdentifier($sort) . ' ' . $this->getSortDirection();
+    }
+
+    /**
+     * Get the column names of a table
+     * @param string $table The quoted table name
+     * @return array
+     */
+    private function getTableColumns(string $table): array
+    {
         try {
             $stmt = $this->modx->query('SHOW COLUMNS FROM ' . $table);
-            $columns = $stmt ? $stmt->fetchAll(PDO::FETCH_COLUMN, 0) : [];
+            return $stmt ? $stmt->fetchAll(PDO::FETCH_COLUMN, 0) : [];
         } catch (PDOException $e) {
-            return '';
+            return [];
         }
-        if (!in_array($sort, $columns, true)) {
-            return '';
-        }
-        $dir = (strtoupper((string)$this->getProperty('dir', '')) === 'DESC') ? 'DESC' : 'ASC';
-        return ' ORDER BY ' . $this->dbadmin->database->quoteIdentifier($sort) . ' ' . $dir;
+    }
+
+    /**
+     * @return string
+     */
+    private function getSortDirection(): string
+    {
+        return (strtoupper((string)$this->getProperty('dir', '')) === 'DESC') ? 'DESC' : 'ASC';
     }
 }
 

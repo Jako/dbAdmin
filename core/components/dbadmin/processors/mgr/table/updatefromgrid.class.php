@@ -37,6 +37,10 @@ class dbAdminUpdateFromGridProcessor extends ObjectUpdateProcessor
             return $this->modx->lexicon('dbadmin.invalid_data');
         }
         $value = $this->getProperty('value');
+        // The grid editor uses the text NULL for a NULL value
+        if ($value === 'NULL') {
+            $value = null;
+        }
         $this->classKey = trim((string)$this->getProperty('class', ''));
         $package = strtolower(trim((string)$this->getProperty('package', '')));
         if (empty($this->classKey) || !$this->dbadmin->database->isValidPackageName($package)) {
@@ -63,6 +67,20 @@ class dbAdminUpdateFromGridProcessor extends ObjectUpdateProcessor
             return $this->modx->lexicon('dbadmin.row_err_nf');
         }
 
+        // Binary values are shown as hex, saving the edited text would destroy them
+        $current = $this->object->get($field);
+        if (is_string($current) && !mb_check_encoding($current, 'UTF-8')) {
+            return $this->modx->lexicon('dbadmin.row_err_binary');
+        }
+
+        if ($value !== null) {
+            $meta = $this->modx->getFieldMeta($this->classKey);
+            $expected = $this->prepareValue($meta[$field] ?? [], $value);
+            if ($expected !== '') {
+                return $this->modx->lexicon('dbadmin.row_err_type', ['type' => $expected]);
+            }
+        }
+
         if (in_array($field, (array)$this->primaryKeyFields, true)) {
             if ($value === null || $value === '') {
                 return $this->modx->lexicon('dbadmin.row_err_pk_empty');
@@ -74,10 +92,107 @@ class dbAdminUpdateFromGridProcessor extends ObjectUpdateProcessor
             ];
         }
 
+        // xPDO silently ignores NULL for a field, that doesn't allow it
+        $meta = $this->modx->getFieldMeta($this->classKey);
+        if ($value === null && isset($meta[$field]['null']) && !$meta[$field]['null']) {
+            return $this->modx->lexicon('dbadmin.row_err_null');
+        }
+
         // Replace (not merge) the properties, so only the edited field is set in process()
         $this->properties = [$field => $value];
 
         return true;
+    }
+
+    /**
+     * Check and convert a value for the type of the field. xPDO silently ignores
+     * or changes values, that don't match the type.
+     *
+     * @param array $meta The field meta of the class
+     * @param mixed $value The entered value, converted if necessary
+     * @return string The expected type, if the value is invalid
+     */
+    protected function prepareValue(array $meta, &$value): string
+    {
+        $type = $meta['phptype'] ?? 'string';
+        $entered = trim((string)$value);
+        switch ($type) {
+            case 'integer':
+                $unsigned = stripos($meta['attributes'] ?? '', 'unsigned') !== false;
+                if (!preg_match($unsigned ? '/^\d+$/' : '/^-?\d+$/', $entered)) {
+                    return $unsigned ? 'integer unsigned' : 'integer';
+                }
+                $value = $entered;
+                break;
+            case 'float':
+                if (!is_numeric($entered)) {
+                    return $type;
+                }
+                $value = $entered;
+                break;
+            case 'boolean':
+                if ($entered !== '0' && $entered !== '1') {
+                    return 'boolean (0, 1)';
+                }
+                $value = $entered;
+                break;
+            case 'date':
+            case 'datetime':
+            case 'timestamp':
+                // A timestamp in an integer column. xPDO would save a numeric string as 0.
+                if (stripos($meta['dbtype'] ?? '', 'int') !== false && ctype_digit($entered)) {
+                    $value = (int)$entered;
+                    break;
+                }
+                if (!$this->isValidDate($entered, $type === 'date')) {
+                    return $type . ($type === 'date' ? ' (YYYY-MM-DD)' : ' (YYYY-MM-DD HH:MM:SS)');
+                }
+                $value = $entered;
+                break;
+            case 'json':
+                if (!is_array(json_decode($entered, true))) {
+                    return 'JSON';
+                }
+                break;
+            case 'array':
+                // The grid shows the serialized value, xPDO only accepts an array. No objects are created.
+                $array = @unserialize($entered, ['allowed_classes' => false]);
+                $hasObject = false;
+                if (is_array($array)) {
+                    array_walk_recursive($array, function ($item) use (&$hasObject) {
+                        $hasObject = $hasObject || is_object($item);
+                    });
+                }
+                if (!is_array($array) || $hasObject) {
+                    return 'serialized array';
+                }
+                $value = $array;
+                break;
+        }
+        return '';
+    }
+
+    /**
+     * Check if a string is a date or a keyword for the current date.
+     * @param string $value
+     * @param bool $dateOnly A date without time
+     * @return bool
+     */
+    protected function isValidDate(string $value, bool $dateOnly): bool
+    {
+        $keywords = $dateOnly ? $this->modx->driver->_currentDates : $this->modx->driver->_currentTimestamps;
+        if (in_array($value, $keywords, true)) {
+            return true;
+        }
+        $time = $dateOnly ? '' : '(?:[ T](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?)?';
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})' . $time . '$/', $value, $match)) {
+            return false;
+        }
+        // The zero date of MySQL
+        if ($match[1] . $match[2] . $match[3] === '00000000') {
+            return $value === ($dateOnly ? '0000-00-00' : '0000-00-00 00:00:00');
+        }
+        return checkdate((int)$match[2], (int)$match[3], (int)$match[1]);
     }
 
     /**

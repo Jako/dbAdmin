@@ -41,7 +41,7 @@ class dbAdmin
      * The version
      * @var string $version
      */
-    public $version = '1.5.0';
+    public $version = '1.5.1';
 
     /**
      * The class options
@@ -186,5 +186,23 @@ class dbAdmin
             $access[$p] = $hasContext && $this->modx->hasPermission($p);
         }
         return $access;
+    }
+
+    /**
+     * Get the options used by the manager scripts, so that no server paths are output in the manager
+     *
+     * @param array|null $options Options to filter instead of the class options
+     * @return array
+     */
+    public function getManagerOptions(?array $options = null): array
+    {
+        return array_intersect_key($options ?? $this->options, array_flip([
+            'assetsUrl',
+            'connectorUrl',
+            'debug',
+            'modxversion',
+            'permissions',
+            'version',
+        ]));
     }
 }

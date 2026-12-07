@@ -51,17 +51,21 @@ class dbAdminTableFieldsGetProcessor extends Processor
             $classKey = trim((string)$this->getProperty('class', ''));
             $package = strtolower(trim((string)$this->getProperty('package', '')));
             $classPrimaryKeys = [];
+            $classFields = [];
             // The records can only be edited with a class, that belongs to the table
             $classLoaded = $this->dbadmin->database->loadTableClass($classKey, $package, (string)$table);
             if ($classLoaded) {
                 $classPrimaryKeys = (array)$this->modx->getPK($classKey);
+                $classFields = $this->modx->getFields($classKey);
             }
             $fields = [];
             foreach ($data as $field) {
                 $fields[] = [
                     'name' => $field['Field'],
                     'type' => $this->getFieldType($field['Type']),
-                    'primary' => ($field['Key'] === 'PRI' || in_array($field['Field'], $classPrimaryKeys, true))
+                    'primary' => ($field['Key'] === 'PRI' || in_array($field['Field'], $classPrimaryKeys, true)),
+                    // A column missing in the class can't be saved with the class
+                    'readonly' => $classLoaded && !array_key_exists($field['Field'], $classFields)
                 ];
             }
             $fields[] = [

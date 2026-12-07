@@ -7,6 +7,12 @@ dbAdmin.window.Data = function (config) {
     var description;
     if (config.editable) {
         description = _('dbadmin.table_data_desc');
+        // Columns, that are missing in the class, are read only
+        if (config.gridFields.some(function (field) {
+            return field.readonly;
+        })) {
+            description += ' ' + _('dbadmin.table_data_desc_columns');
+        }
     } else if (config.core) {
         description = _('dbadmin.table_data_desc_core');
     } else if (config.noPermission) {
@@ -31,7 +37,8 @@ dbAdmin.window.Data = function (config) {
             xtype: 'dbadmin-grid-table-data',
             cls: 'modx-grid modx-grid-small',
             // Only the field names, a typed string field would convert NULL to an empty string
-            fields: dbAdmin.utils.getFieldNames(config.gridFields),
+            // dbadmin_hex contains the names of the binary fields of a row
+            fields: dbAdmin.utils.getFieldNames(config.gridFields).concat('dbadmin_hex'),
             // MODX 3 uses only a column array or a column model in cm
             cm: config.gridColumns,
             table: config.table,
@@ -84,6 +91,10 @@ dbAdmin.grid.Data = function (config) {
     });
     // MODx.grid.Grid calls saveRecord after an edit, if autosave is enabled
     dbAdmin.grid.Data.superclass.constructor.call(this, config);
+    // Binary values are shown as hex and are read only
+    this.on('beforeedit', function (e) {
+        return (e.record.data.dbadmin_hex || []).indexOf(e.field) === -1;
+    });
 };
 Ext.extend(dbAdmin.grid.Data, MODx.grid.Grid, {
     /**
@@ -109,9 +120,19 @@ Ext.extend(dbAdmin.grid.Data, MODx.grid.Grid, {
         this.menu.showAt(e.xy);
         return true;
     },
+    /**
+     * Show NULL as text in the editor, so that closing it unchanged keeps NULL.
+     * The update processor sets a value NULL back to NULL.
+     */
+    preEditValue: function (record, field) {
+        return record.data[field] === null
+            ? 'NULL'
+            : dbAdmin.grid.Data.superclass.preEditValue.call(this, record, field);
+    },
     saveRecord: function (e) {
+        // The value is saved as entered, leading whitespace can be part of it
         var oldValue = e.originalValue,
-            newValue = (typeof e.value === 'string') ? e.value.replace(/^\s+/g, '') : e.value;
+            newValue = e.value;
         if (oldValue === newValue) {
             e.record.reject();
             return false;
@@ -120,6 +141,7 @@ Ext.extend(dbAdmin.grid.Data, MODx.grid.Grid, {
         var row = Ext.apply({}, e.record.data);
         row[e.field] = oldValue;
         delete row.actions;
+        delete row.dbadmin_hex;
 
         if (this.config.primaryKeys.indexOf(e.field) !== -1) {
             // The references to the record in other tables are not changed
@@ -180,18 +202,35 @@ Ext.extend(dbAdmin.grid.Data, MODx.grid.Grid, {
         }
         var row = Ext.apply({}, this.menu.record);
         delete row.actions;
-        var data = Ext.util.JSON.encode(row);
+        delete row.dbadmin_hex;
+        var params = {
+            data: Ext.util.JSON.encode(row),
+            table: this.config.table,
+            class: this.config.class,
+            package: this.config.package
+        };
+        // Show the related records, that are removed with the record
+        MODx.Ajax.request({
+            url: this.config.url,
+            params: Ext.apply({action: 'mgr/table/getrelated'}, params),
+            listeners: {
+                success: {
+                    fn: function (r) {
+                        this.confirmRemoveRow(params, r.object.related);
+                    }, scope: this
+                }
+            }
+        });
+        return true;
+    },
+    confirmRemoveRow: function (params, related) {
         MODx.msg.confirm({
             title: _('dbadmin.row_remove'),
-            text: _('dbadmin.row_remove_confirm'),
+            text: related
+                ? _('dbadmin.row_remove_confirm_related', {related: Ext.util.Format.htmlEncode(related)})
+                : _('dbadmin.row_remove_confirm'),
             url: this.config.url,
-            params: {
-                action: 'mgr/table/removerow',
-                data: data,
-                table: this.config.table,
-                class: this.config.class,
-                package: this.config.package
-            },
+            params: Ext.apply({action: 'mgr/table/removerow'}, params),
             listeners: {
                 success: {
                     fn: function () {
@@ -200,7 +239,6 @@ Ext.extend(dbAdmin.grid.Data, MODx.grid.Grid, {
                 }
             }
         });
-        return true;
     },
     onClick: function (e) {
         var elem = e.getTarget();

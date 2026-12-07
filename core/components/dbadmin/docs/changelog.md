@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.1] - 2026-12-07
+
+### Added
+
+- Sort the tables by type, collation, rows and size
+- Set a field to NULL by entering NULL in the table data grid
+
+### Changed
+
+- Don't expose server paths in the manager page options
+
+### Fixed
+
+- Fatal error with unloaded parent classes (i.e. Commerce)
+- Editing and deleting table data
+- Several small errors and glitches
+
 ## [1.5.0] - 2026-11-05
 
 ### Added
